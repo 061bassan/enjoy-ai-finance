@@ -87,13 +87,42 @@ interface PeriodContextValue {
 const PeriodContext = React.createContext<PeriodContextValue | null>(null)
 
 const STORAGE_KEY = 'enjoy.period'
+const CUSTOM_STORAGE_KEY = 'enjoy.period.custom'
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Lê o intervalo personalizado salvo. Sem isso, recarregar a página com
+ * "Personalizado" ativo trocava as datas escolhidas pelo mês atual sem aviso.
+ */
+function readStoredCustomRange(): DateRange | null {
+  try {
+    const raw = localStorage.getItem(CUSTOM_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<DateRange>
+    if (
+      typeof parsed.from === 'string' &&
+      typeof parsed.to === 'string' &&
+      ISO_DAY.test(parsed.from) &&
+      ISO_DAY.test(parsed.to) &&
+      parsed.from <= parsed.to
+    ) {
+      return { from: parsed.from, to: parsed.to }
+    }
+  } catch {
+    // Valor corrompido: cai no mês atual.
+  }
+  return null
+}
 
 export function PeriodProvider({ children }: { children: React.ReactNode }) {
   const [preset, setPresetState] = React.useState<PeriodPreset>(() => {
     const stored = localStorage.getItem(STORAGE_KEY)
     return (stored as PeriodPreset | null) ?? 'thisMonth'
   })
-  const [customRange, setCustomRangeState] = React.useState<DateRange>(() => rangeOfMonth())
+  const [customRange, setCustomRangeState] = React.useState<DateRange>(
+    () => readStoredCustomRange() ?? rangeOfMonth(),
+  )
   const [comparisonMode, setComparisonMode] = React.useState<'previous' | 'lastYear'>('previous')
 
   const range = React.useMemo(
@@ -112,9 +141,12 @@ export function PeriodProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const setCustomRange = React.useCallback((next: DateRange) => {
-    setCustomRangeState(next)
+    // Datas invertidas viram o intervalo certo em vez de um período vazio.
+    const ordered = next.from <= next.to ? next : { from: next.to, to: next.from }
+    setCustomRangeState(ordered)
     setPresetState('custom')
     localStorage.setItem(STORAGE_KEY, 'custom')
+    localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(ordered))
   }, [])
 
   const value = React.useMemo<PeriodContextValue>(
